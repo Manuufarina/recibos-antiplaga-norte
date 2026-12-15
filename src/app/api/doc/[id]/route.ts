@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { getUser, reqCtx } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { q1, Row } from "@/lib/db";
-import { leerArchivo } from "@/lib/docs";
+import { leerArchivo, respuestaBinaria } from "@/lib/docs";
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
@@ -23,12 +23,10 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const descarga = req.nextUrl.searchParams.get("dl") === "1";
   if (descarga) await audit({ ...(await reqCtx()), user: u }, "documento_descargado", "documento", id, firmado ? "Copia firmada" : "Original");
   const nombre = `${d.tipo}${d.periodo ? `_${d.periodo}` : ""}${d.cuil ? `_${d.cuil}` : ""}${firmado ? "_firmado" : ""}.pdf`;
-  return new Response(new Uint8Array(f.data), {
-    headers: {
-      "Content-Type": "application/pdf",
-      "Content-Disposition": `${descarga ? "attachment" : "inline"}; filename="${nombre}"`,
-      "Cache-Control": "private, no-store",
-      "X-Content-Type-Options": "nosniff",
-    },
+  return respuestaBinaria(new Uint8Array(f.data), {
+    "Content-Type": "application/pdf",
+    "Content-Disposition": `${descarga ? "attachment" : "inline"}; filename="${nombre}"`,
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
   });
 }

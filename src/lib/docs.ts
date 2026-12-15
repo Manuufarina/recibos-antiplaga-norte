@@ -72,3 +72,15 @@ export function filtrosDe(sp: Record<string, string | string[] | undefined>): Fi
   const v = (k: string) => (typeof sp[k] === "string" && sp[k] ? (sp[k] as string) : undefined);
   return { periodo: v("periodo"), tipo: v("tipo"), estado: v("estado"), empleado: v("empleado") };
 }
+
+/** Envía un archivo por partes, para no chocar con el límite de tamaño de respuesta de la plataforma. */
+export function respuestaBinaria(data: Uint8Array, headers: Record<string, string>): Response {
+  const T = 256 * 1024;
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      for (let i = 0; i < data.length; i += T) c.enqueue(data.subarray(i, i + T));
+      c.close();
+    },
+  });
+  return new Response(stream, { headers });
+}

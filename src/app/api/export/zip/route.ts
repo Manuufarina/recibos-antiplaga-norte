@@ -3,7 +3,7 @@ import JSZip from "jszip";
 import { getUser, reqCtx } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { q, Row } from "@/lib/db";
-import { filtrosDe, leerArchivo, listarDocumentos } from "@/lib/docs";
+import { filtrosDe, leerArchivo, listarDocumentos, respuestaBinaria } from "@/lib/docs";
 import { ESTADOS, fmtFecha } from "@/lib/util";
 
 export const maxDuration = 60;
@@ -36,7 +36,5 @@ export async function GET(req: NextRequest) {
   zip.file("indice.csv", "﻿" + indice.join("\r\n"));
   const buf = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
   await audit({ ...(await reqCtx()), user: u }, "exportacion", "documentos", null, `ZIP — ${docs.length} documentos — filtros ${JSON.stringify(f)}`);
-  return new Response(buf as unknown as BodyInit, {
-    headers: { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="documentos${f.periodo ? `_${f.periodo}` : ""}.zip"`, "Cache-Control": "private, no-store" },
-  });
+  return respuestaBinaria(buf, { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="documentos${f.periodo ? `_${f.periodo}` : ""}.zip"`, "Cache-Control": "private, no-store" });
 }

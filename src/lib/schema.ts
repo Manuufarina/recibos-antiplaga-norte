@@ -108,6 +108,14 @@ CREATE TABLE IF NOT EXISTS audit (
   prev_hash text NOT NULL,
   hash text NOT NULL
 );
+CREATE TABLE IF NOT EXISTS uploads (
+  id text NOT NULL,
+  idx int NOT NULL,
+  data bytea NOT NULL,
+  created_by text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (id, idx)
+);
 CREATE TABLE IF NOT EXISTS settings (
   key text PRIMARY KEY,
   value text

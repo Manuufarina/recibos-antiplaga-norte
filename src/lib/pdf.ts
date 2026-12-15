@@ -26,13 +26,17 @@ export async function contarPaginas(bytes: Uint8Array): Promise<number> {
   return doc.getPageCount();
 }
 
-/** Nuevo PDF con las páginas indicadas (base 0) del original. */
-export async function extraerPaginas(bytes: Uint8Array, paginas: number[]): Promise<Uint8Array> {
+/** Divide el original en un PDF por grupo de páginas (base 0), leyéndolo una sola vez. */
+export async function dividirPdf(bytes: Uint8Array, grupos: number[][]): Promise<Uint8Array[]> {
   const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
-  const out = await PDFDocument.create();
-  const copiadas = await out.copyPages(src, paginas);
-  copiadas.forEach((p) => out.addPage(p));
-  return out.save();
+  const partes: Uint8Array[] = [];
+  for (const paginas of grupos) {
+    const out = await PDFDocument.create();
+    const copiadas = await out.copyPages(src, paginas);
+    copiadas.forEach((p) => out.addPage(p));
+    partes.push(await out.save());
+  }
+  return partes;
 }
 
 /** La tipografía estándar del PDF no admite caracteres fuera de Latin-1. */

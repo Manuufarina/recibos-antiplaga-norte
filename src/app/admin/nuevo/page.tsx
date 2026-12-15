@@ -2,7 +2,10 @@ import { requireStaff } from "@/lib/auth";
 import { q, Row } from "@/lib/db";
 import { Flash, SP } from "@/components/ui";
 import { nuevoDocumento } from "@/app/actions/documentos";
+import FormConArchivo from "@/components/FormConArchivo";
 import { CATEGORIAS_LEGAJO, TIPOS } from "@/lib/util";
+
+export const maxDuration = 60;
 
 export default async function Nuevo({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
@@ -16,7 +19,7 @@ export default async function Nuevo({ searchParams }: { searchParams: SP }) {
       <section className="card">
         <h1 className="h1 mb-1">Nuevo documento</h1>
         <p className="mb-4 text-sm text-stone-600">Para comunicados, reglamentos, notificaciones de vacaciones, licencias, documentación del legajo o un recibo individual. El mismo PDF se entrega a cada destinatario y cada uno lo firma por separado.</p>
-        <form action={nuevoDocumento} className="space-y-4">
+        <FormConArchivo action={nuevoDocumento} boton="Publicar documento">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="label" htmlFor="tipo">Tipo</label>
@@ -29,7 +32,7 @@ export default async function Nuevo({ searchParams }: { searchParams: SP }) {
           </div>
           <div><label className="label" htmlFor="titulo">Título</label><input id="titulo" name="titulo" required maxLength={120} className="input" placeholder="Ej.: Vacaciones 2026, Reglamento interno, Entrega de EPP" /></div>
           <div><label className="label" htmlFor="periodo">Período (opcional)</label><input id="periodo" name="periodo" type="month" className="input max-w-xs" /></div>
-          <div><label className="label" htmlFor="archivo">Archivo PDF (hasta 4 MB)</label><input id="archivo" name="archivo" type="file" accept="application/pdf" required className="input" /></div>
+          <div><label className="label" htmlFor="archivo">Archivo PDF (hasta 50 MB)</label><input id="archivo" name="archivo" type="file" accept="application/pdf" required className="input" /></div>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="requiere_firma" defaultChecked className="h-4 w-4" /> Requiere firma del empleado</label>
           <fieldset className="space-y-2">
             <legend className="label">Destinatarios</legend>
@@ -42,8 +45,7 @@ export default async function Nuevo({ searchParams }: { searchParams: SP }) {
               ))}
             </div>
           </fieldset>
-          <button className="btn">Publicar documento</button>
-        </form>
+        </FormConArchivo>
       </section>
     </div>
   );

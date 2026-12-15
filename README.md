@@ -35,7 +35,7 @@ Las tablas se crean solas en el primer arranque. La tarea de recordatorios corre
 
 ## Límites y resguardo
 
-- Cada PDF puede pesar hasta 4 MB (límite de la plataforma).
+- Cada PDF puede pesar hasta 50 MB; los archivos se suben por partes para superar el límite de 4,5 MB por envío de la plataforma.
 - Los archivos se guardan en la base de datos Postgres, no en un almacenamiento público.
 - Resguardo: la descarga en ZIP desde Seguimiento y la exportación de auditoría permiten guardar copias fuera del sistema. La restauración a un punto anterior depende del plan de la base de datos.
 - La firma digital del empleador no está incluida; el paso queda previsto en Configuración.

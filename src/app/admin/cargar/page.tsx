@@ -3,7 +3,10 @@ import { requireStaff } from "@/lib/auth";
 import { q, Row } from "@/lib/db";
 import { Estado, Flash, SP } from "@/components/ui";
 import { subirLote } from "@/app/actions/documentos";
+import FormConArchivo from "@/components/FormConArchivo";
 import { TIPOS, fmtFecha, fmtPeriodo, periodoActual, tipoLabel } from "@/lib/util";
+
+export const maxDuration = 60;
 
 export default async function Cargar({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
@@ -18,7 +21,7 @@ export default async function Cargar({ searchParams }: { searchParams: SP }) {
       <section className="card max-w-xl">
         <h1 className="h1 mb-1">Cargar recibos (PDF masivo)</h1>
         <p className="mb-4 text-sm text-stone-600">Subí el PDF que genera tu sistema de liquidación, con una página por empleado. El sistema lo separa y asigna cada página según el CUIL que figura en el recibo. Antes de publicar vas a poder revisar la asignación.</p>
-        <form action={subirLote} className="space-y-4">
+        <FormConArchivo action={subirLote} boton="Procesar PDF">
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="label" htmlFor="tipo">Tipo</label>
@@ -32,11 +35,10 @@ export default async function Cargar({ searchParams }: { searchParams: SP }) {
             </div>
           </div>
           <div>
-            <label className="label" htmlFor="archivo">Archivo PDF (hasta 4 MB)</label>
+            <label className="label" htmlFor="archivo">Archivo PDF (hasta 50 MB)</label>
             <input id="archivo" name="archivo" type="file" accept="application/pdf" required className="input" />
           </div>
-          <button className="btn">Procesar PDF</button>
-        </form>
+        </FormConArchivo>
       </section>
 
       <section className="card overflow-x-auto p-0">

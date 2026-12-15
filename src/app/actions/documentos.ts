@@ -5,20 +5,33 @@ import { baseUrl, reqCtx, requireAdmin, requireStaff } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { enviarMail, modoDemo } from "@/lib/mail";
 import { newId } from "@/lib/crypto";
-import { contarPaginas, cuilsEn, extraerPaginas, textoPorPagina } from "@/lib/pdf";
+import { contarPaginas, cuilsEn, dividirPdf, textoPorPagina } from "@/lib/pdf";
 import { avisarNuevoDocumento, enviarRecordatorio, guardarArchivo } from "@/lib/docs";
 import { CATEGORIAS_LEGAJO, TIPOS, TipoDoc, cuilValido, fmtPeriodo, soloDigitos, tipoLabel } from "@/lib/util";
 import { ir, txt } from "@/lib/nav";
 
-const MAX_BYTES = 4 * 1024 * 1024;
+const MAX_BYTES = 50 * 1024 * 1024;
 
-async function leerPdf(fd: FormData, campo: string, volver: string): Promise<{ nombre: string; bytes: Uint8Array }> {
-  const f = fd.get(campo);
-  if (!(f instanceof File) || f.size === 0) ir(volver, { error: "Seleccioná un archivo PDF." });
-  if (f.size > MAX_BYTES) ir(volver, { error: "El archivo supera el máximo de 4 MB." });
-  const bytes = new Uint8Array(await f.arrayBuffer());
+/** Lee el PDF del formulario: subido por partes (archivos grandes) o adjunto directo. */
+async function leerPdf(fd: FormData, campo: string, volver: string, userId: string): Promise<{ nombre: string; bytes: Uint8Array }> {
+  let bytes: Uint8Array;
+  let nombre: string;
+  const uploadId = txt(fd, "upload_id");
+  if (uploadId) {
+    const partes = await q<Row>("SELECT data FROM uploads WHERE id=$1 AND created_by=$2 ORDER BY idx", [uploadId, userId]);
+    await q("DELETE FROM uploads WHERE id=$1 AND created_by=$2", [uploadId, userId]);
+    if (!partes.length) ir(volver, { error: "No se recibió el archivo. Probá subirlo de nuevo." });
+    bytes = new Uint8Array(Buffer.concat(partes.map((p) => Buffer.from(p.data))));
+    nombre = txt(fd, "archivo_nombre").slice(0, 200) || "documento.pdf";
+  } else {
+    const f = fd.get(campo);
+    if (!(f instanceof File) || f.size === 0) ir(volver, { error: "Seleccioná un archivo PDF." });
+    bytes = new Uint8Array(await f.arrayBuffer());
+    nombre = f.name;
+  }
+  if (bytes.length > MAX_BYTES) ir(volver, { error: "El archivo supera el máximo de 50 MB." });
   if (new TextDecoder().decode(bytes.slice(0, 5)) !== "%PDF-") ir(volver, { error: "El archivo no es un PDF válido." });
-  return { nombre: f.name, bytes };
+  return { nombre, bytes };
 }
 
 export async function subirLote(fd: FormData) {
@@ -28,7 +41,7 @@ export async function subirLote(fd: FormData) {
   const periodo = txt(fd, "periodo");
   if (!TIPOS[tipo]?.masivo) ir(volver, { error: "Tipo de documento inválido." });
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodo)) ir(volver, { error: "Indicá el período (mes y año)." });
-  const { nombre, bytes } = await leerPdf(fd, "archivo", volver);
+  const { nombre, bytes } = await leerPdf(fd, "archivo", volver, actor.id);
 
   let textos: string[];
   let paginas: number;
@@ -60,8 +73,9 @@ export async function subirLote(fd: FormData) {
   const original = await guardarArchivo(nombre, bytes);
   const batchId = newId();
   await q("INSERT INTO batches (id,tipo,periodo,file_id,paginas,created_by) VALUES ($1,$2,$3,$4,$5,$6)", [batchId, tipo, periodo, original.id, paginas, actor.id]);
-  for (const g of grupos) {
-    const parte = await extraerPaginas(bytes, g.paginas);
+  const partes = await dividirPdf(bytes, grupos.map((g) => g.paginas));
+  for (const [i, g] of grupos.entries()) {
+    const parte = partes[i];
     const f = await guardarArchivo(`${tipo}_${periodo}_p${g.paginas[0] + 1}.pdf`, parte);
     await q(
       `INSERT INTO documents (id,batch_id,tipo,titulo,periodo,user_id,cuil_detectado,pagina,file_id,original_sha256,requiere_firma,status,created_by)
@@ -146,7 +160,7 @@ export async function nuevoDocumento(fd: FormData) {
   if (periodo && !/^\d{4}-(0[1-9]|1[0-2])$/.test(periodo)) ir(volver, { error: "Período inválido." });
   const categoria = tipo === "legajo" ? (CATEGORIAS_LEGAJO.includes(txt(fd, "categoria")) ? txt(fd, "categoria") : "Otros") : null;
   const requiereFirma = fd.get("requiere_firma") === "on";
-  const { nombre, bytes } = await leerPdf(fd, "archivo", volver);
+  const { nombre, bytes } = await leerPdf(fd, "archivo", volver, actor.id);
   try {
     await contarPaginas(bytes);
   } catch {
