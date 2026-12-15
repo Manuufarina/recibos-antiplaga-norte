@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand: #14532d;
+  --color-brand-dark: #0f3f22;
+  --color-brand-soft: #e8f3ec;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+body { background: #f5f6f4; color: #1c1f1d; }
+
+@layer components {
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark disabled:opacity-50 cursor-pointer; }
+  .btn-sec { @apply inline-flex items-center justify-center gap-2 rounded-md border border-stone-300 bg-white px-3 py-2 text-sm font-medium text-stone-800 hover:bg-stone-50 disabled:opacity-50 cursor-pointer; }
+  .btn-danger { @apply inline-flex items-center justify-center rounded-md border border-red-300 bg-white px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50 cursor-pointer; }
+  .input { @apply block w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand; }
+  .label { @apply mb-1 block text-sm font-medium text-stone-700; }
+  .card { @apply rounded-lg border border-stone-200 bg-white p-5 shadow-sm; }
+  .badge { @apply inline-block rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap; }
+  .tabla { @apply w-full text-left text-sm; }
+  .tabla th { @apply border-b border-stone-200 bg-stone-50 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-stone-600; }
+  .tabla td { @apply border-b border-stone-100 px-3 py-2 align-middle; }
+  .h1 { @apply text-xl font-semibold text-stone-900; }
+  .link { @apply text-brand underline underline-offset-2 hover:text-brand-dark; }
+}
