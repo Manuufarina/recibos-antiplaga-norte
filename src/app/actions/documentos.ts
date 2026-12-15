@@ -84,6 +84,11 @@ export async function subirLote(fd: FormData) {
       userId = nuevoId;
       creados++;
     }
+    else if (userId) {
+      // Empleado creado en una carga anterior sin que se pudiera leer su nombre: se completa ahora.
+      const n = nombres[i] ?? nombreEn(textos[i] ?? "");
+      if (n) await q("UPDATE users SET apellido=$2, nombre=$3 WHERE id=$1 AND apellido='(Completar nombre)'", [userId, n.apellido, n.nombre]);
+    }
     const cuil = conocidos[0] ?? personales[0] ?? hallados[0] ?? null;
     const ult = grupos[grupos.length - 1];
     if (userId && ult && ult.userId === userId) ult.paginas.push(i);
