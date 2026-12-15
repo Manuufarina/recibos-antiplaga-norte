@@ -5,10 +5,12 @@ import { baseUrl, reqCtx, requireAdmin, requireStaff } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { enviarMail, modoDemo } from "@/lib/mail";
 import { newId } from "@/lib/crypto";
-import { contarPaginas, cuilsEn, dividirPdf, textoPorPagina } from "@/lib/pdf";
+import { contarPaginas, cuilsEn, dividirPdf, nombreEn, textoPorPagina } from "@/lib/pdf";
 import { avisarNuevoDocumento, enviarRecordatorio, guardarArchivo } from "@/lib/docs";
 import { CATEGORIAS_LEGAJO, TIPOS, TipoDoc, cuilValido, fmtPeriodo, soloDigitos, tipoLabel } from "@/lib/util";
 import { ir, txt } from "@/lib/nav";
+import { enviarActivacion } from "@/lib/activacion";
+import type { User } from "@/lib/auth";
 
 const MAX_BYTES = 50 * 1024 * 1024;
 
@@ -60,11 +62,27 @@ export async function subirLote(fd: FormData) {
   // Una página por empleado; si un mismo CUIL ocupa páginas consecutivas, se agrupan en un solo documento.
   type Grupo = { paginas: number[]; userId: string | null; cuil: string | null };
   const grupos: Grupo[] = [];
+  const ctxAudit = { ...(await reqCtx()), user: actor };
+  let creados = 0;
   for (let i = 0; i < paginas; i++) {
     const hallados = cuilsEn(textos[i] ?? "").filter((c) => c !== cuitEmpresa);
     const conocidos = hallados.filter((c) => porCuil.has(c));
-    const userId = conocidos.length === 1 ? porCuil.get(conocidos[0])! : null;
-    const cuil = conocidos[0] ?? hallados[0] ?? null;
+    // CUIL de personas (20, 23, 24, 27): se descartan los de empresas (30, 33, 34).
+    const personales = hallados.filter((c) => !/^3[034]/.test(c));
+    let userId = conocidos.length === 1 ? porCuil.get(conocidos[0])! : null;
+    if (!userId && conocidos.length === 0 && personales.length === 1) {
+      // Recibo de alguien que todavía no existe en el sistema: se crea el empleado con los datos del recibo.
+      const n = nombreEn(textos[i] ?? "");
+      const nuevoId = newId();
+      const apellido = n?.apellido ?? "(Completar nombre)";
+      const nombre = n?.nombre ?? "";
+      await q("INSERT INTO users (id,cuil,role,nombre,apellido) VALUES ($1,$2,'empleado',$3,$4)", [nuevoId, personales[0], nombre, apellido]);
+      await audit(ctxAudit, "usuario_creado", "usuario", nuevoId, `Empleado ${apellido}, ${nombre} (${personales[0]}) — creado automáticamente desde el recibo`);
+      porCuil.set(personales[0], nuevoId);
+      userId = nuevoId;
+      creados++;
+    }
+    const cuil = conocidos[0] ?? personales[0] ?? hallados[0] ?? null;
     const ult = grupos[grupos.length - 1];
     if (userId && ult && ult.userId === userId) ult.paginas.push(i);
     else grupos.push({ paginas: [i], userId, cuil });
@@ -84,11 +102,11 @@ export async function subirLote(fd: FormData) {
     );
   }
   const asignados = grupos.filter((g) => g.userId).length;
-  await audit({ ...(await reqCtx()), user: actor }, "lote_cargado", "lote", batchId, `${tipoLabel(tipo)} ${fmtPeriodo(periodo)} — ${paginas} páginas, ${asignados}/${grupos.length} asignados automáticamente — SHA-256 ${original.sha256}`);
+  await audit(ctxAudit, "lote_cargado", "lote", batchId, `${tipoLabel(tipo)} ${fmtPeriodo(periodo)} — ${paginas} páginas, ${asignados}/${grupos.length} asignados automáticamente — SHA-256 ${original.sha256}`);
   const sinTexto = textos.every((t) => !(t ?? "").trim());
   ir(`/admin/lotes/${batchId}`, sinTexto
     ? { error: "El PDF no tiene texto seleccionable (parece escaneado): no se pudo leer ningún CUIL. Asigná cada página a mano." }
-    : { ok: `PDF procesado: ${asignados} de ${grupos.length} recibos asignados automáticamente. Revisá y publicá.` });
+    : { ok: `PDF procesado: ${asignados} de ${grupos.length} recibos asignados automáticamente.${creados ? ` Se crearon ${creados} empleados nuevos a partir de los recibos: completá su correo acá abajo.` : ""} Revisá y publicá.` });
 }
 
 async function aplicarAsignaciones(fd: FormData, batchId: string): Promise<void> {
@@ -103,14 +121,40 @@ async function aplicarAsignaciones(fd: FormData, batchId: string): Promise<void>
   }
 }
 
+/** Completa nombre y correo de los empleados creados desde el lote; al cargar el correo se envía la activación. */
+async function aplicarDatosEmpleados(fd: FormData, batchId: string, actor: User): Promise<string[]> {
+  const errores: string[] = [];
+  const emps = await q<Row>(
+    "SELECT DISTINCT u.id,u.cuil,u.nombre,u.apellido,u.email,u.active FROM documents d JOIN users u ON u.id=d.user_id WHERE d.batch_id=$1 AND u.password_hash IS NULL",
+    [batchId],
+  );
+  for (const u of emps) {
+    if (!fd.has(`emp_${u.id}_apellido`)) continue;
+    const apellido = txt(fd, `emp_${u.id}_apellido`) || u.apellido;
+    const nombre = txt(fd, `emp_${u.id}_nombre`) || u.nombre;
+    const email = txt(fd, `emp_${u.id}_email`).toLowerCase();
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      errores.push(`${apellido}: el correo "${email}" no es válido.`);
+      continue;
+    }
+    const nuevoEmail = email || u.email;
+    if (apellido === u.apellido && nombre === u.nombre && nuevoEmail === u.email) continue;
+    await q("UPDATE users SET apellido=$2,nombre=$3,email=$4 WHERE id=$1", [u.id, apellido, nombre, nuevoEmail]);
+    await audit({ ...(await reqCtx()), user: actor }, "usuario_editado", "usuario", u.id, `Datos completados desde el lote: ${apellido}, ${nombre}${nuevoEmail ? ` — ${nuevoEmail}` : ""}`);
+    if (nuevoEmail && nuevoEmail !== u.email && u.active) await enviarActivacion({ ...u, apellido, nombre, email: nuevoEmail }, actor);
+  }
+  return errores;
+}
+
 export async function guardarLote(fd: FormData) {
   const actor = await requireStaff();
   const batchId = txt(fd, "batch");
   const b = await q1<Row>("SELECT status FROM batches WHERE id=$1", [batchId]);
   if (!b || b.status !== "borrador") ir("/admin/cargar", { error: "El lote no existe o ya fue publicado." });
   await aplicarAsignaciones(fd, batchId);
+  const errores = await aplicarDatosEmpleados(fd, batchId, actor);
   await audit({ ...(await reqCtx()), user: actor }, "lote_asignado", "lote", batchId);
-  ir(`/admin/lotes/${batchId}`, { ok: "Asignaciones guardadas." });
+  ir(`/admin/lotes/${batchId}`, errores.length ? { error: errores.join(" ") } : { ok: "Cambios guardados." });
 }
 
 export async function publicarLote(fd: FormData) {
@@ -119,6 +163,8 @@ export async function publicarLote(fd: FormData) {
   const b = await q1<Row>("SELECT status,tipo,periodo FROM batches WHERE id=$1", [batchId]);
   if (!b || b.status !== "borrador") ir("/admin/cargar", { error: "El lote no existe o ya fue publicado." });
   await aplicarAsignaciones(fd, batchId);
+  const errores = await aplicarDatosEmpleados(fd, batchId, actor);
+  if (errores.length) ir(`/admin/lotes/${batchId}`, { error: errores.join(" ") });
   const sinAsignar = await q1<Row>("SELECT count(*)::int AS n FROM documents WHERE batch_id=$1 AND status='borrador' AND user_id IS NULL", [batchId]);
   if (sinAsignar!.n > 0) ir(`/admin/lotes/${batchId}`, { error: `Quedan ${sinAsignar!.n} páginas sin asignar. Asignalas a un empleado o descartalas antes de publicar.` });
   const docs = await q<Row>(
@@ -136,7 +182,9 @@ export async function publicarLote(fd: FormData) {
     await audit(ctx, "documento_publicado", "documento", d.id, `${tipoLabel(d.tipo)} ${fmtPeriodo(d.periodo)} → ${emp!.apellido}, ${emp!.nombre} (${emp!.cuil}) — SHA-256 ${d.original_sha256}`);
     await avisarNuevoDocumento(d, emp!, url);
   }
-  ir(`/admin/documentos?periodo=${b.periodo}&tipo=${b.tipo}`, { ok: `Se publicaron ${docs.length} documentos y se avisó por correo a cada empleado.` });
+  const sinCorreo = await q1<Row>("SELECT count(DISTINCT u.id)::int AS n FROM documents d JOIN users u ON u.id=d.user_id WHERE d.batch_id=$1 AND d.status='pendiente' AND u.email IS NULL", [batchId]);
+  const aviso = sinCorreo!.n > 0 ? ` Atención: ${sinCorreo!.n} empleado(s) no tienen correo cargado; no reciben el aviso ni pueden firmar hasta que lo completes en Empleados.` : "";
+  ir(`/admin/documentos?periodo=${b.periodo}&tipo=${b.tipo}`, { ok: `Se publicaron ${docs.length} documentos y se avisó por correo a cada empleado.${aviso}` });
 }
 
 export async function descartarLote(fd: FormData) {

@@ -14,7 +14,9 @@ export default async function Lote({ params, searchParams }: { params: Promise<{
   if (!b) notFound();
   if (b.status !== "borrador") redirect(`/admin/documentos?periodo=${b.periodo}&tipo=${b.tipo}`);
   const docs = await q<Row>("SELECT id,pagina,user_id,cuil_detectado,status FROM documents WHERE batch_id=$1 ORDER BY pagina", [id]);
-  const empleados = await q<Row>("SELECT id,apellido,nombre,cuil,active FROM users WHERE role='empleado' ORDER BY apellido,nombre");
+  const empleados = await q<Row>("SELECT id,apellido,nombre,cuil,active,email,(password_hash IS NOT NULL) AS activado FROM users WHERE role='empleado' ORDER BY apellido,nombre");
+  const porId = new Map(empleados.map((e) => [e.id, e]));
+  const mostrados = new Set<string>();
   const yaTienen = await q<Row>(
     "SELECT DISTINCT user_id FROM documents WHERE tipo=$1 AND periodo=$2 AND status IN ('pendiente','firmado','disconforme') AND (batch_id IS NULL OR batch_id<>$3)",
     [b.tipo, b.periodo, id],
@@ -54,6 +56,21 @@ export default async function Lote({ params, searchParams }: { params: Promise<{
                     {empleados.map((e) => <option key={e.id} value={e.id}>{e.apellido}, {e.nombre} ({fmtCuil(e.cuil)}){e.active ? "" : " — inactivo"}</option>)}
                     <option value="descartar">Descartar esta página</option>
                   </select>
+                  {(() => {
+                    const e = d.user_id ? porId.get(d.user_id) : null;
+                    if (!e || e.email || e.activado || mostrados.has(e.id)) return null;
+                    mostrados.add(e.id);
+                    return (
+                      <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2">
+                        <div className="mb-1 text-xs font-medium text-amber-900">Empleado nuevo creado desde el recibo. Revisá el nombre y cargá su correo:</div>
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                          <input name={`emp_${e.id}_apellido`} defaultValue={e.apellido} className="input" aria-label="Apellido" placeholder="Apellido" />
+                          <input name={`emp_${e.id}_nombre`} defaultValue={e.nombre} className="input" aria-label="Nombre" placeholder="Nombre" />
+                          <input name={`emp_${e.id}_email`} type="email" className="input" aria-label="Correo electrónico" placeholder="Correo electrónico" />
+                        </div>
+                      </div>
+                    );
+                  })()}
                   {d.user_id && duplicados.has(d.user_id) && <div className="mt-1 text-xs text-orange-700">Este empleado ya tiene un documento de este tipo y período.</div>}
                 </td>
                 <td><a className="link" href={`/api/doc/${d.id}?v=original`} target="_blank" rel="noreferrer">Ver página</a></td>

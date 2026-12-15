@@ -21,6 +21,41 @@ export function cuilsEn(texto: string): string[] {
   return out;
 }
 
+const ROTULOS = /(apellidos?\s*(?:y|\/|,)\s*nombres?|nombres?\s*(?:y|\/|,)\s*apellidos?|apellido\/s\s*y\s*nombre\/s|empleado\/a|empleado|beneficiario|trabajador(?:\/a)?|nombre\s*completo|nombre)\s*[:.\-]?\s+/gi;
+const CORTE = /\b(c\.?u\.?i\.?l\.?|c\.?u\.?i\.?t\.?|d\.?n\.?i\.?|legajo|leg\.|fecha|categor[ií]a|secci[oó]n|sector|tarea|puesto|cargo|ingreso|antig[uü]edad|domicilio|per[ií]odo|sueldo|b[aá]sico|convenio|obra\s+social|banco|calificaci[oó]n|n[°ºo]\.?|nro\.?|documento|estado|sindicato|modalidad|lugar|remuneraci[oó]n|liquidaci[oó]n|recibo|empresa|empleador)\b/i;
+
+function capitalizar(s: string): string {
+  return s.toLowerCase().replace(/(^|[\s'-])([a-záéíóúñü])/g, (_, a, b) => a + b.toUpperCase());
+}
+
+/** Intenta leer el apellido y nombre del empleado en el texto de un recibo. Devuelve null si no lo encuentra. */
+export function nombreEn(texto: string): { apellido: string; nombre: string } | null {
+  const plano = texto.replace(/\s+/g, " ");
+  ROTULOS.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = ROTULOS.exec(plano))) {
+    let resto = plano.slice(m.index + m[0].length, m.index + m[0].length + 90);
+    const corte = resto.search(CORTE);
+    if (corte >= 0) resto = resto.slice(0, corte);
+    resto = resto.split(/\d/)[0].replace(/[:;|]+.*$/, "").replace(/[^A-Za-zÁÉÍÓÚÑÜáéíóúñü',. -]/g, " ").replace(/\s+/g, " ").trim().replace(/[,.\- ]+$/, "");
+    const palabras = resto.split(/[\s,]+/).filter((w) => w.length > 1);
+    if (palabras.length < 2 || palabras.length > 6 || resto.length < 5) continue;
+    let apellido: string;
+    let nombre: string;
+    if (resto.includes(",")) {
+      const [a, ...b] = resto.split(",");
+      apellido = a.trim();
+      nombre = b.join(" ").trim();
+    } else {
+      apellido = palabras[0];
+      nombre = palabras.slice(1).join(" ");
+    }
+    if (!apellido || !nombre) continue;
+    return { apellido: capitalizar(apellido).slice(0, 60), nombre: capitalizar(nombre).slice(0, 60) };
+  }
+  return null;
+}
+
 export async function contarPaginas(bytes: Uint8Array): Promise<number> {
   const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
   return doc.getPageCount();

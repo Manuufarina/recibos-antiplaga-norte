@@ -1,26 +1,12 @@
 "use server";
 
 import { q, q1, Row } from "@/lib/db";
-import { USER_COLS, User, baseUrl, crearToken, reqCtx, requireAdmin, requireStaff } from "@/lib/auth";
+import { USER_COLS, reqCtx, requireAdmin, requireStaff } from "@/lib/auth";
+import { enviarActivacion } from "@/lib/activacion";
 import { audit } from "@/lib/audit";
-import { enviarMail, modoDemo } from "@/lib/mail";
 import { newId } from "@/lib/crypto";
 import { cuilValido, soloDigitos } from "@/lib/util";
 import { ir, txt } from "@/lib/nav";
-
-async function enviarActivacion(u: Row, actor: User): Promise<string> {
-  const t = await crearToken(u.id, "activacion", 72);
-  const url = `${await baseUrl()}/clave/${t}`;
-  await enviarMail({
-    to: u.email,
-    subject: "Activá tu cuenta del portal de documentación laboral",
-    text: `Hola ${u.nombre}:\n\nAntiplaga Norte SRL te dio de alta en el portal donde vas a recibir y firmar tus recibos de sueldo y demás documentación laboral.\n\nTu usuario es tu CUIL: ${u.cuil}\n\nPara elegir tu contraseña ingresá a este enlace (válido por 72 horas):\n${url}`,
-    reservado: true,
-  });
-  await audit({ ...(await reqCtx()), user: actor }, "activacion_enviada", "usuario", u.id, u.email);
-  // En modo demostración (sin correo configurado) se muestra el enlace para poder probar el circuito.
-  return modoDemo() ? ` Modo demostración, enlace de activación: ${url}` : "";
-}
 
 function datos(fd: FormData) {
   return {
@@ -84,7 +70,7 @@ export async function editarEmpleado(fd: FormData) {
   const actor = await requireStaff();
   const id = txt(fd, "id");
   const d = datos(fd);
-  const u = await q1<Row>(`SELECT ${USER_COLS} FROM users WHERE id=$1 AND role='empleado'`, [id]);
+  const u = await q1<Row>(`SELECT ${USER_COLS},(password_hash IS NOT NULL) AS activado FROM users WHERE id=$1 AND role='empleado'`, [id]);
   if (!u) ir("/admin/empleados", { error: "Empleado inexistente." });
   d.cuil = u.cuil; // el CUIL identifica al firmante y no se modifica
   const err = validar(d);
@@ -92,7 +78,10 @@ export async function editarEmpleado(fd: FormData) {
   await q("UPDATE users SET nombre=$2,apellido=$3,email=$4,legajo=$5,puesto=$6,fecha_ingreso=$7 WHERE id=$1", [id, d.nombre, d.apellido, d.email, d.legajo, d.puesto, d.fecha_ingreso]);
   const cambios = u.email !== d.email ? `Correo: ${u.email} → ${d.email}` : "Datos personales";
   await audit({ ...(await reqCtx()), user: actor }, "usuario_editado", "usuario", id, cambios);
-  ir(`/admin/empleados/${id}`, { ok: "Datos guardados." });
+  // Si todavía no activó su cuenta y cambió el correo (o no tenía), se le envía el enlace de activación.
+  let extra = "";
+  if (!u.activado && u.active && u.email !== d.email) extra = " Se le envió el enlace de activación." + (await enviarActivacion({ ...u, ...d, id }, actor));
+  ir(`/admin/empleados/${id}`, { ok: `Datos guardados.${extra}` });
 }
 
 export async function cambiarEstadoUsuario(fd: FormData) {
@@ -112,6 +101,7 @@ export async function reenviarActivacion(fd: FormData) {
   const volver = txt(fd, "volver") || "/admin/empleados";
   const u = await q1<Row>(`SELECT ${USER_COLS} FROM users WHERE id=$1 AND active`, [id]);
   if (!u) ir(volver, { error: "Usuario inexistente o inactivo." });
+  if (!u.email) ir(volver, { error: "Primero cargá el correo electrónico del empleado." });
   if (u.role !== "empleado" && actor.role !== "admin") ir(volver, { error: "Esa acción es solo para administradores." });
   const extra = await enviarActivacion(u, actor);
   ir(volver, { ok: `Enlace enviado a ${u.email}.${extra}` });

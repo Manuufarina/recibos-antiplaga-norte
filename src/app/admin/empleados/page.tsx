@@ -26,12 +26,12 @@ export default async function Empleados({ searchParams }: { searchParams: SP }) 
                 <tr key={e.id} className={e.active ? "" : "opacity-60"}>
                   <td><Link className="link font-medium" href={`/admin/empleados/${e.id}`}>{e.apellido}, {e.nombre}</Link>{e.legajo && <div className="text-xs text-stone-500">Legajo {e.legajo}</div>}</td>
                   <td className="whitespace-nowrap">{fmtCuil(e.cuil)}</td>
-                  <td>{e.email}</td>
+                  <td>{e.email || <span className="badge bg-red-100 text-red-700">Falta correo</span>}</td>
                   <td>{!e.active ? <span className="badge bg-stone-200 text-stone-700">Inactivo</span> : e.activado ? <span className="badge bg-green-100 text-green-800">Activada</span> : <span className="badge bg-amber-100 text-amber-800">Sin activar</span>}</td>
                   <td>{e.adhesion_at ? fmtFecha(e.adhesion_at, false) : "—"}</td>
                   <td>{e.pendientes}</td>
                   <td>{fmtFecha(e.last_login)}</td>
-                  <td>{e.active && !e.activado && <form action={reenviarActivacion}><input type="hidden" name="id" value={e.id} /><button className="link whitespace-nowrap">Reenviar activación</button></form>}</td>
+                  <td>{e.active && !e.activado && e.email && <form action={reenviarActivacion}><input type="hidden" name="id" value={e.id} /><button className="link whitespace-nowrap">Reenviar activación</button></form>}</td>
                 </tr>
               ))}
             </tbody>
