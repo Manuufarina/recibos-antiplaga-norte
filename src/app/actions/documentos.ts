@@ -5,7 +5,7 @@ import { baseUrl, reqCtx, requireAdmin, requireStaff } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { enviarMail, modoDemo } from "@/lib/mail";
 import { newId } from "@/lib/crypto";
-import { contarPaginas, cuilsEn, dividirPdf, nombreEn, textoPorPagina } from "@/lib/pdf";
+import { contarPaginas, cuilsEn, dividirPdf, nombreEn, nombresPorPosicion, textoPorPagina } from "@/lib/pdf";
 import { avisarNuevoDocumento, enviarRecordatorio, guardarArchivo } from "@/lib/docs";
 import { CATEGORIAS_LEGAJO, TIPOS, TipoDoc, cuilValido, fmtPeriodo, soloDigitos, tipoLabel } from "@/lib/util";
 import { ir, txt } from "@/lib/nav";
@@ -46,10 +46,12 @@ export async function subirLote(fd: FormData) {
   const { nombre, bytes } = await leerPdf(fd, "archivo", volver, actor.id);
 
   let textos: string[];
+  let nombres: ({ apellido: string; nombre: string } | null)[] = [];
   let paginas: number;
   try {
     paginas = await contarPaginas(bytes);
     textos = await textoPorPagina(bytes);
+    nombres = await nombresPorPosicion(bytes).catch(() => []);
   } catch {
     ir(volver, { error: "No se pudo leer el PDF. Verificá que no esté dañado ni protegido con contraseña." });
   }
@@ -72,7 +74,7 @@ export async function subirLote(fd: FormData) {
     let userId = conocidos.length === 1 ? porCuil.get(conocidos[0])! : null;
     if (!userId && conocidos.length === 0 && personales.length === 1) {
       // Recibo de alguien que todavía no existe en el sistema: se crea el empleado con los datos del recibo.
-      const n = nombreEn(textos[i] ?? "");
+      const n = nombres[i] ?? nombreEn(textos[i] ?? "");
       const nuevoId = newId();
       const apellido = n?.apellido ?? "(Completar nombre)";
       const nombre = n?.nombre ?? "";

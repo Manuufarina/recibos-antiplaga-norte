@@ -28,6 +28,68 @@ function capitalizar(s: string): string {
   return s.toLowerCase().replace(/(^|[\s'-])([a-záéíóúñü])/g, (_, a, b) => a + b.toUpperCase());
 }
 
+function armarNombre(crudo: string): { apellido: string; nombre: string } | null {
+  const resto = crudo.replace(/[^A-Za-zÁÉÍÓÚÑÜáéíóúñü',. -]/g, " ").replace(/\s+/g, " ").trim().replace(/[,.\- ]+$/, "");
+  const palabras = resto.split(/[\s,]+/).filter((w) => w.length > 1);
+  if (palabras.length < 2 || palabras.length > 6 || resto.length < 5) return null;
+  let apellido: string;
+  let nombre: string;
+  if (resto.includes(",")) {
+    const [a, ...b] = resto.split(",");
+    apellido = a.trim();
+    nombre = b.join(" ").trim();
+  } else {
+    // Apellidos con partícula: "De la Cruz", "Del Valle", "San Martín".
+    let k = 0;
+    while (k < palabras.length - 2 && /^(de|del|la|las|los|da|di|do|dos|van|von|san|santa)$/i.test(palabras[k])) k++;
+    apellido = palabras.slice(0, k + 1).join(" ");
+    nombre = palabras.slice(k + 1).join(" ");
+  }
+  if (!apellido || !nombre) return null;
+  return { apellido: capitalizar(apellido).slice(0, 60), nombre: capitalizar(nombre).slice(0, 60) };
+}
+
+/**
+ * Lee el nombre por su ubicación en la página: el texto que está debajo del recuadro
+ * "APELLIDO Y NOMBRES" y a la izquierda de la columna "N° LEGAJO".
+ */
+export async function nombresPorPosicion(bytes: Uint8Array): Promise<({ apellido: string; nombre: string } | null)[]> {
+  const { getDocumentProxy } = await import("unpdf");
+  const pdf = await getDocumentProxy(new Uint8Array(bytes));
+  const out: ({ apellido: string; nombre: string } | null)[] = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    let hallado: { apellido: string; nombre: string } | null = null;
+    try {
+      const page = await pdf.getPage(n);
+      const tc = await page.getTextContent();
+      /* eslint-disable @typescript-eslint/no-explicit-any */
+      const items = (tc.items as any[])
+        .filter((i) => typeof i.str === "string" && i.str.trim())
+        .map((i) => ({ s: i.str.trim() as string, x: i.transform[4] as number, y: i.transform[5] as number, h: (i.height as number) || 8 }));
+      const rotulos = items.filter((i) => /apellido/i.test(i.s) && !/[a-záéíóúñ]{3,}\s*:\s*\S/i.test(i.s.replace(/apellidos?\s*(y|\/|,)?\s*nombres?/i, "")));
+      for (const r of rotulos) {
+        const legajo = items.find((i) => /legajo/i.test(i.s) && Math.abs(i.y - r.y) <= Math.max(8, r.h * 1.5) && i.x > r.x);
+        const limite = legajo ? legajo.x - 2 : r.x + 320;
+        const debajo = items.filter(
+          (i) => i.y < r.y - 2 && i.y > r.y - 70 && i.x >= r.x - 6 && i.x < limite && /[A-Za-zÁÉÍÓÚÑÜáéíóúñü]{2,}/.test(i.s) && !/\d/.test(i.s),
+        );
+        const lineas = [...new Set(debajo.map((i) => Math.round(i.y)))].sort((a, b) => b - a);
+        for (const y of lineas) {
+          const texto = debajo.filter((i) => Math.abs(i.y - y) <= 3).sort((a, b) => a.x - b.x).map((i) => i.s).join(" ");
+          if (/^(y\s+)?nombres?\.?$/i.test(texto) || CORTE.test(texto)) continue; // segunda línea del rótulo u otro encabezado
+          hallado = armarNombre(texto);
+          if (hallado) break;
+        }
+        if (hallado) break;
+      }
+    } catch {
+      hallado = null;
+    }
+    out.push(hallado);
+  }
+  return out;
+}
+
 /** Intenta leer el apellido y nombre del empleado en el texto de un recibo. Devuelve null si no lo encuentra. */
 export function nombreEn(texto: string): { apellido: string; nombre: string } | null {
   const plano = texto.replace(/\s+/g, " ");
@@ -37,21 +99,9 @@ export function nombreEn(texto: string): { apellido: string; nombre: string } | 
     let resto = plano.slice(m.index + m[0].length, m.index + m[0].length + 90);
     const corte = resto.search(CORTE);
     if (corte >= 0) resto = resto.slice(0, corte);
-    resto = resto.split(/\d/)[0].replace(/[:;|]+.*$/, "").replace(/[^A-Za-zÁÉÍÓÚÑÜáéíóúñü',. -]/g, " ").replace(/\s+/g, " ").trim().replace(/[,.\- ]+$/, "");
-    const palabras = resto.split(/[\s,]+/).filter((w) => w.length > 1);
-    if (palabras.length < 2 || palabras.length > 6 || resto.length < 5) continue;
-    let apellido: string;
-    let nombre: string;
-    if (resto.includes(",")) {
-      const [a, ...b] = resto.split(",");
-      apellido = a.trim();
-      nombre = b.join(" ").trim();
-    } else {
-      apellido = palabras[0];
-      nombre = palabras.slice(1).join(" ");
-    }
-    if (!apellido || !nombre) continue;
-    return { apellido: capitalizar(apellido).slice(0, 60), nombre: capitalizar(nombre).slice(0, 60) };
+    resto = resto.split(/\d/)[0].replace(/[:;|]+.*$/, "");
+    const n = armarNombre(resto);
+    if (n) return n;
   }
   return null;
 }
