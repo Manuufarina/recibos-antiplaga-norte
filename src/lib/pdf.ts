@@ -24,6 +24,8 @@ export function cuilsEn(texto: string): string[] {
 const ROTULOS = /(apellidos?\s*(?:y|\/|,)\s*nombres?|nombres?\s*(?:y|\/|,)\s*apellidos?|apellido\/s\s*y\s*nombre\/s|empleado\/a|empleado|beneficiario|trabajador(?:\/a)?|nombre\s*completo|nombre)\s*[:.\-]?\s+/gi;
 const CORTE = /\b(c\.?u\.?i\.?l\.?|c\.?u\.?i\.?t\.?|d\.?n\.?i\.?|legajo|leg\.|fecha|categor[ií]a|secci[oó]n|sector|tarea|puesto|cargo|ingreso|antig[uü]edad|domicilio|per[ií]odo|sueldo|b[aá]sico|convenio|obra\s+social|banco|calificaci[oó]n|n[°ºo]\.?|nro\.?|documento|estado|sindicato|modalidad|lugar|remuneraci[oó]n|liquidaci[oó]n|recibo|empresa|empleador)\b/i;
 
+const ENCABEZADO = /\b(legajo|c\.?u\.?i\.?l\.?|c\.?u\.?i\.?t\.?|d\.?n\.?i\.?|categor[ií]a|secci[oó]n|fecha|ingreso|antig[uü]edad|per[ií]odo|convenio|remuneraci[oó]n|liquidaci[oó]n)\b/i;
+
 function capitalizar(s: string): string {
   return s.toLowerCase().replace(/(^|[\s'-])([a-záéíóúñü])/g, (_, a, b) => a + b.toUpperCase());
 }
@@ -65,18 +67,23 @@ export async function nombresPorPosicion(bytes: Uint8Array): Promise<({ apellido
       /* eslint-disable @typescript-eslint/no-explicit-any */
       const items = (tc.items as any[])
         .filter((i) => typeof i.str === "string" && i.str.trim())
-        .map((i) => ({ s: i.str.trim() as string, x: i.transform[4] as number, y: i.transform[5] as number, h: (i.height as number) || 8 }));
+        .map((i) => ({ s: i.str.trim() as string, x: i.transform[4] as number, y: i.transform[5] as number, h: (i.height as number) || 8, w: (i.width as number) || 0 }));
       const rotulos = items.filter((i) => /apellido/i.test(i.s) && !/[a-záéíóúñ]{3,}\s*:\s*\S/i.test(i.s.replace(/apellidos?\s*(y|\/|,)?\s*nombres?/i, "")));
       for (const r of rotulos) {
-        const legajo = items.find((i) => /legajo/i.test(i.s) && Math.abs(i.y - r.y) <= Math.max(8, r.h * 1.5) && i.x > r.x);
-        const limite = legajo ? legajo.x - 2 : r.x + 320;
+        // El nombre va centrado en su columna: se delimita entre el encabezado anterior y "N° LEGAJO".
+        const enLinea = (i: { y: number }) => Math.abs(i.y - r.y) <= Math.max(8, r.h * 1.5);
+        const legajo = items.find((i) => /legajo/i.test(i.s) && enLinea(i) && i.x > r.x);
+        const limite = legajo ? legajo.x - 2 : r.x + r.w + 140;
+        const previos = items.filter((i) => i !== r && enLinea(i) && i.x < r.x).map((i) => i.x + i.w);
+        const desde = previos.length ? Math.max(...previos) + 2 : r.x - 140;
         const debajo = items.filter(
-          (i) => i.y < r.y - 2 && i.y > r.y - 70 && i.x >= r.x - 6 && i.x < limite && /[A-Za-zÁÉÍÓÚÑÜáéíóúñü]{2,}/.test(i.s) && !/\d/.test(i.s),
+          (i) => i.y < r.y - 2 && i.y > r.y - 70 && i.x >= desde && i.x < limite && /^[^\d]*[A-Za-zÁÉÍÓÚÑÜáéíóúñü]{2,}/.test(i.s),
         );
         const lineas = [...new Set(debajo.map((i) => Math.round(i.y)))].sort((a, b) => b - a);
         for (const y of lineas) {
-          const texto = debajo.filter((i) => Math.abs(i.y - y) <= 3).sort((a, b) => a.x - b.x).map((i) => i.s).join(" ");
-          if (/^(y\s+)?nombres?\.?$/i.test(texto) || CORTE.test(texto)) continue; // segunda línea del rótulo u otro encabezado
+          // Si el nombre viene pegado al legajo o al CUIL en el mismo tramo de texto, se corta en el primer número.
+          const texto = debajo.filter((i) => Math.abs(i.y - y) <= 3).sort((a, b) => a.x - b.x).map((i) => i.s).join(" ").split(/\d/)[0];
+          if (/^(y\s+)?nombres?\.?$/i.test(texto.trim()) || ENCABEZADO.test(texto)) continue; // segunda línea del rótulo u otro encabezado
           hallado = armarNombre(texto);
           if (hallado) break;
         }
